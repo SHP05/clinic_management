@@ -1,0 +1,1124 @@
+// ============================================================
+// VaidyaDesk — Complete Prisma Schema
+// Multi-tenant SaaS for AYUSH Clinics
+// ============================================================
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["fullTextSearch", "fullTextIndex"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// ENUMS
+// ============================================================
+
+enum UserRole {
+  SUPER_ADMIN
+  CLINIC_ADMIN
+  DOCTOR
+  RECEPTIONIST
+  PHARMACIST
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum BloodGroup {
+  A_POSITIVE
+  A_NEGATIVE
+  B_POSITIVE
+  B_NEGATIVE
+  AB_POSITIVE
+  AB_NEGATIVE
+  O_POSITIVE
+  O_NEGATIVE
+  UNKNOWN
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  WAITING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+  RESCHEDULED
+}
+
+enum AppointmentType {
+  WALK_IN
+  SCHEDULED
+  FOLLOW_UP
+  EMERGENCY
+}
+
+enum PrescriptionStatus {
+  DRAFT
+  FINALIZED
+  CANCELLED
+}
+
+enum DosageFrequency {
+  ONCE_DAILY
+  TWICE_DAILY
+  THRICE_DAILY
+  FOUR_TIMES_DAILY
+  EVERY_4_HOURS
+  EVERY_6_HOURS
+  EVERY_8_HOURS
+  EVERY_12_HOURS
+  ONCE_WEEKLY
+  TWICE_WEEKLY
+  AS_NEEDED
+  BEFORE_MEALS
+  AFTER_MEALS
+  AT_BEDTIME
+  MORNING_ONLY
+  EVENING_ONLY
+  CUSTOM
+}
+
+enum DosageRoute {
+  ORAL
+  SUBLINGUAL
+  TOPICAL
+  INHALATION
+  NASAL
+  EAR_DROPS
+  EYE_DROPS
+  INJECTION
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  EXPIRED
+  SUSPENDED
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  UPI
+  CASH
+  CARD
+  NET_BANKING
+  CHEQUE
+  ONLINE
+}
+
+enum ClinicType {
+  HOMEOPATHY
+  AYURVEDA
+  NATUROPATHY
+  UNANI
+  SIDDHA
+  MULTI_SPECIALTY
+}
+
+enum NotificationType {
+  APPOINTMENT_REMINDER
+  FOLLOW_UP_REMINDER
+  PRESCRIPTION_READY
+  PAYMENT_DUE
+  SUBSCRIPTION_EXPIRY
+  WELCOME
+  OTP
+  GENERAL
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+  WHATSAPP
+  PUSH
+  IN_APP
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  DELIVERED
+  FAILED
+  READ
+}
+
+enum InventoryTransactionType {
+  PURCHASE
+  SALE
+  ADJUSTMENT
+  RETURN
+  EXPIRY_WRITE_OFF
+  TRANSFER
+}
+
+enum MedicineCategory {
+  HOMEOPATHIC_REMEDY
+  AYURVEDIC_HERB
+  AYURVEDIC_FORMULATION
+  BIOCHEMIC
+  BACH_FLOWER
+  MOTHER_TINCTURE
+  PATENT_MEDICINE
+  NUTRITIONAL_SUPPLEMENT
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum SupportTicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+// ============================================================
+// SUPER ADMIN & SAAS INFRASTRUCTURE
+// ============================================================
+
+model SubscriptionPlan {
+  id              String   @id @default(cuid())
+  name            String   @unique
+  displayName     String
+  description     String?
+  priceMonthly    Int // in paise (₹2499 = 249900)
+  priceYearly     Int // in paise
+  trialDays       Int      @default(30)
+  maxPatients     Int      @default(-1) // -1 = unlimited
+  maxDoctors      Int      @default(1)
+  maxStaff        Int      @default(3)
+  maxStorageGb    Int      @default(1)
+  maxWhatsappMsgs Int      @default(200)
+  features        Json // feature flags as JSON
+  isActive        Boolean  @default(true)
+  isPublic        Boolean  @default(true)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  subscriptions Subscription[]
+
+  @@map("subscription_plans")
+}
+
+model Coupon {
+  id            String    @id @default(cuid())
+  code          String    @unique
+  description   String?
+  discountType  String // PERCENT | FLAT
+  discountValue Int // percent or paise
+  maxUses       Int       @default(-1)
+  usedCount     Int       @default(0)
+  expiresAt     DateTime?
+  planIds       String[] // applicable plan IDs, empty = all
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  payments Payment[]
+
+  @@map("coupons")
+}
+
+model SupportTicket {
+  id          String                @id @default(cuid())
+  tenantId    String
+  userId      String
+  subject     String
+  description String
+  status      SupportTicketStatus   @default(OPEN)
+  priority    SupportTicketPriority @default(MEDIUM)
+  assignedTo  String?
+  resolution  String?
+  resolvedAt  DateTime?
+  closedAt    DateTime?
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@index([tenantId])
+  @@index([status])
+  @@map("support_tickets")
+}
+
+// ============================================================
+// TENANT (CLINIC)
+// ============================================================
+
+model Tenant {
+  id               String     @id @default(cuid())
+  name             String
+  slug             String     @unique
+  type             ClinicType @default(HOMEOPATHY)
+  registrationNo   String?
+  gstin            String?
+  phone            String
+  email            String
+  address          String?
+  city             String?
+  state            String?
+  pincode          String?
+  country          String     @default("India")
+  logoUrl          String?
+  website          String?
+  timeZone         String     @default("Asia/Kolkata")
+  currency         String     @default("INR")
+  language         String     @default("en")
+  settings         Json       @default("{}") // clinic-specific settings
+  whatsappNumber   String?
+  digitalSignature String? // doctor's signature image URL
+  stampUrl         String?
+  isActive         Boolean    @default(true)
+  isVerified       Boolean    @default(false)
+  verifiedAt       DateTime?
+  onboardedAt      DateTime?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  deletedAt        DateTime? // soft delete
+
+  users              User[]
+  patients           Patient[]
+  appointments       Appointment[]
+  prescriptions      Prescription[]
+  inventory          Inventory[]
+  inventoryItems     InventoryItem[]
+  subscriptions      Subscription[]
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+  appointmentSlots   AppointmentSlot[]
+  supportTickets     SupportTicket[]
+  analyticsSnapshots AnalyticsSnapshot[]
+
+  @@index([slug])
+  @@index([isActive])
+  @@map("tenants")
+}
+
+// ============================================================
+// USERS & AUTHENTICATION
+// ============================================================
+
+model User {
+  id               String    @id @default(cuid())
+  tenantId         String? // null = super admin
+  email            String
+  phone            String?
+  passwordHash     String
+  role             UserRole
+  firstName        String
+  lastName         String
+  gender           Gender?
+  dateOfBirth      DateTime?
+  profileImageUrl  String?
+  qualification    String? // BHMS, BAMS, MD, etc.
+  registrationNo   String? // medical council reg no
+  specialization   String?
+  experience       Int? // years
+  bio              String?
+  isActive         Boolean   @default(true)
+  isEmailVerified  Boolean   @default(false)
+  isPhoneVerified  Boolean   @default(false)
+  emailVerifiedAt  DateTime?
+  phoneVerifiedAt  DateTime?
+  lastLoginAt      DateTime?
+  lastLoginIp      String?
+  loginCount       Int       @default(0)
+  failedLoginCount Int       @default(0)
+  lockedUntil      DateTime?
+  twoFactorEnabled Boolean   @default(false)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+
+  tenant           Tenant?           @relation(fields: [tenantId], references: [id])
+  sessions         UserSession[]
+  otpVerifications OtpVerification[]
+  prescriptions    Prescription[]    @relation("PrescriptionDoctor")
+  auditLogs        AuditLog[]
+  supportTickets   SupportTicket[]
+  notifications    Notification[]
+  createdPatients  Patient[]         @relation("PatientCreatedBy")
+  updatedPatients  Patient[]         @relation("PatientUpdatedBy")
+
+  @@unique([email, tenantId])
+  @@unique([phone, tenantId])
+  @@index([tenantId])
+  @@index([email])
+  @@index([role])
+  @@index([isActive])
+  @@map("users")
+}
+
+model UserSession {
+  id           String    @id @default(cuid())
+  userId       String
+  refreshToken String    @unique
+  deviceInfo   String?
+  ipAddress    String?
+  userAgent    String?
+  isActive     Boolean   @default(true)
+  expiresAt    DateTime
+  lastUsedAt   DateTime  @default(now())
+  createdAt    DateTime  @default(now())
+  revokedAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([refreshToken])
+  @@index([isActive])
+  @@map("user_sessions")
+}
+
+model OtpVerification {
+  id          String    @id @default(cuid())
+  userId      String?
+  identifier  String // email or phone
+  otp         String
+  purpose     String // EMAIL_VERIFY | PHONE_VERIFY | PASSWORD_RESET | LOGIN
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(3)
+  isUsed      Boolean   @default(false)
+  expiresAt   DateTime
+  usedAt      DateTime?
+  ipAddress   String?
+  createdAt   DateTime  @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([identifier])
+  @@index([otp])
+  @@index([expiresAt])
+  @@map("otp_verifications")
+}
+
+// ============================================================
+// SUBSCRIPTION & PAYMENTS
+// ============================================================
+
+model Subscription {
+  id                 String             @id @default(cuid())
+  tenantId           String
+  planId             String
+  status             SubscriptionStatus @default(TRIAL)
+  startDate          DateTime
+  endDate            DateTime
+  trialEndsAt        DateTime?
+  cancelledAt        DateTime?
+  cancelReason       String?
+  autoRenew          Boolean            @default(true)
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  razorpaySubId      String?
+  metadata           Json               @default("{}")
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  tenant   Tenant           @relation(fields: [tenantId], references: [id])
+  plan     SubscriptionPlan @relation(fields: [planId], references: [id])
+  payments Payment[]
+
+  @@index([tenantId])
+  @@index([status])
+  @@index([endDate])
+  @@map("subscriptions")
+}
+
+model Payment {
+  id                String         @id @default(cuid())
+  subscriptionId    String
+  tenantId          String
+  amount            Int // in paise
+  currency          String         @default("INR")
+  status            PaymentStatus  @default(PENDING)
+  method            PaymentMethod?
+  razorpayOrderId   String?
+  razorpayPaymentId String?
+  razorpaySignature String?
+  couponId          String?
+  discountAmount    Int            @default(0)
+  taxAmount         Int            @default(0)
+  invoiceUrl        String?
+  receiptNumber     String?        @unique
+  paidAt            DateTime?
+  failureReason     String?
+  metadata          Json           @default("{}")
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id])
+  coupon       Coupon?      @relation(fields: [couponId], references: [id])
+
+  @@index([subscriptionId])
+  @@index([status])
+  @@map("payments")
+}
+
+// ============================================================
+// PATIENTS
+// ============================================================
+
+model Patient {
+  id               String     @id @default(cuid())
+  tenantId         String
+  uhid             String // unique health ID within tenant
+  firstName        String
+  lastName         String
+  dateOfBirth      DateTime?
+  age              Int? // calculated or manual
+  gender           Gender
+  phone            String?
+  altPhone         String?
+  email            String?
+  bloodGroup       BloodGroup @default(UNKNOWN)
+  address          String?
+  city             String?
+  pincode          String?
+  occupation       String?
+  maritalStatus    String?
+  religion         String?
+  referredBy       String?
+  emergencyContact String?
+  emergencyPhone   String?
+  profileImageUrl  String?
+  notes            String?
+  isActive         Boolean    @default(true)
+  tags             String[]   @default([])
+  createdById      String
+  updatedById      String?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  deletedAt        DateTime?
+
+  tenant        Tenant             @relation(fields: [tenantId], references: [id])
+  createdBy     User               @relation("PatientCreatedBy", fields: [createdById], references: [id])
+  updatedBy     User?              @relation("PatientUpdatedBy", fields: [updatedById], references: [id])
+  allergies     PatientAllergy[]
+  conditions    PatientCondition[]
+  familyHistory FamilyHistory[]
+  vitalSigns    VitalSign[]
+  appointments  Appointment[]
+  prescriptions Prescription[]
+  reports       PatientReport[]
+  reminders     PatientReminder[]
+
+  @@unique([tenantId, uhid])
+  @@index([tenantId])
+  @@index([phone])
+  @@index([firstName, lastName])
+  @@index([isActive])
+  @@map("patients")
+}
+
+model PatientAllergy {
+  id        String   @id @default(cuid())
+  patientId String
+  allergen  String
+  reaction  String?
+  severity  String? // MILD | MODERATE | SEVERE
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([patientId])
+  @@map("patient_allergies")
+}
+
+model PatientCondition {
+  id            String    @id @default(cuid())
+  patientId     String
+  condition     String
+  isChronic     Boolean   @default(false)
+  diagnosedDate DateTime?
+  resolvedDate  DateTime?
+  notes         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([patientId])
+  @@map("patient_conditions")
+}
+
+model FamilyHistory {
+  id        String   @id @default(cuid())
+  patientId String
+  relation  String
+  condition String
+  notes     String?
+  createdAt DateTime @default(now())
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([patientId])
+  @@map("family_histories")
+}
+
+model VitalSign {
+  id                     String   @id @default(cuid())
+  patientId              String
+  tenantId               String
+  appointmentId          String?
+  bloodPressureSystolic  Int?
+  bloodPressureDiastolic Int?
+  pulseRate              Int?
+  temperature            Float?
+  temperatureUnit        String   @default("F")
+  weight                 Float?
+  weightUnit             String   @default("kg")
+  height                 Float?
+  heightUnit             String   @default("cm")
+  bmi                    Float?
+  oxygenSaturation       Float?
+  respiratoryRate        Int?
+  bloodSugar             Float?
+  bloodSugarType         String? // FASTING | POST_MEAL | RANDOM
+  notes                  String?
+  recordedAt             DateTime @default(now())
+  createdAt              DateTime @default(now())
+
+  patient     Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@index([patientId])
+  @@index([tenantId])
+  @@map("vital_signs")
+}
+
+model PatientReport {
+  id          String    @id @default(cuid())
+  patientId   String
+  tenantId    String
+  title       String
+  type        String // LAB_REPORT | SCAN | X_RAY | OTHER
+  fileUrl     String
+  fileType    String
+  fileSize    Int
+  description String?
+  reportDate  DateTime?
+  uploadedAt  DateTime  @default(now())
+  createdAt   DateTime  @default(now())
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([patientId])
+  @@index([tenantId])
+  @@map("patient_reports")
+}
+
+model PatientReminder {
+  id        String              @id @default(cuid())
+  patientId String
+  tenantId  String
+  title     String
+  message   String?
+  remindAt  DateTime
+  isSent    Boolean             @default(false)
+  sentAt    DateTime?
+  channel   NotificationChannel @default(WHATSAPP)
+  createdAt DateTime            @default(now())
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([patientId])
+  @@index([remindAt, isSent])
+  @@map("patient_reminders")
+}
+
+// ============================================================
+// APPOINTMENTS
+// ============================================================
+
+model AppointmentSlot {
+  id           String    @id @default(cuid())
+  tenantId     String
+  doctorId     String
+  dayOfWeek    Int // 0=Sun, 1=Mon, ... 6=Sat
+  startTime    String // "09:00"
+  endTime      String // "13:00"
+  slotDuration Int       @default(15) // minutes
+  maxTokens    Int       @default(20)
+  isActive     Boolean   @default(true)
+  specificDate DateTime? // for one-off slots
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, doctorId])
+  @@index([dayOfWeek])
+  @@map("appointment_slots")
+}
+
+model Appointment {
+  id              String            @id @default(cuid())
+  tenantId        String
+  patientId       String
+  doctorId        String
+  appointmentDate DateTime
+  startTime       String // "10:30"
+  endTime         String?
+  tokenNumber     Int?
+  type            AppointmentType   @default(WALK_IN)
+  status          AppointmentStatus @default(SCHEDULED)
+  chiefComplaint  String?
+  notes           String?
+  followUpDate    DateTime?
+  followUpForId   String? // original appointment ID for follow-ups
+  cancelReason    String?
+  cancelledAt     DateTime?
+  checkedInAt     DateTime?
+  consultStartAt  DateTime?
+  consultEndAt    DateTime?
+  noShowAt        DateTime?
+  reminderSentAt  DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  deletedAt       DateTime?
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id])
+  patient      Patient       @relation(fields: [patientId], references: [id])
+  prescription Prescription?
+  vitalSigns   VitalSign[]
+
+  @@index([tenantId])
+  @@index([patientId])
+  @@index([doctorId])
+  @@index([appointmentDate])
+  @@index([status])
+  @@index([tenantId, appointmentDate])
+  @@map("appointments")
+}
+
+// ============================================================
+// PRESCRIPTION SYSTEM (MOST IMPORTANT)
+// ============================================================
+
+model Prescription {
+  id             String             @id @default(cuid())
+  tenantId       String
+  patientId      String
+  doctorId       String
+  appointmentId  String?            @unique
+  prescriptionNo String // formatted: CLINIC/YEAR/XXXX
+  status         PrescriptionStatus @default(DRAFT)
+  date           DateTime           @default(now())
+
+  // Chief complaints & symptoms
+  chiefComplaints String[] @default([])
+  symptoms        String[] @default([])
+  symptomDetails  Json     @default("{}")
+
+  // Examination findings
+  examinationNotes String?
+  investigations   String?
+
+  // Diagnosis
+  diagnosis      String?
+  differentialDx String[] @default([])
+  icdCode        String?
+
+  // Advice & instructions
+  advice           String?
+  dietInstructions String?
+  lifestyleAdvice  String?
+
+  // Follow-up
+  followUpDate  DateTime?
+  followUpNotes String?
+
+  // Homeopathy-specific
+  repertoryNotes String?
+  miasm          String?
+  constitution   String?
+
+  // Status
+  isPrinted       Boolean   @default(false)
+  printedAt       DateTime?
+  isSentToPatient Boolean   @default(false)
+  sentAt          DateTime?
+  pdfUrl          String?
+
+  // Audit
+  finalizedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  tenant      Tenant                 @relation(fields: [tenantId], references: [id])
+  patient     Patient                @relation(fields: [patientId], references: [id])
+  doctor      User                   @relation("PrescriptionDoctor", fields: [doctorId], references: [id])
+  appointment Appointment?           @relation(fields: [appointmentId], references: [id])
+  medicines   PrescriptionMedicine[]
+  templates   PrescriptionTemplate[] @relation("TemplateSource")
+
+  @@index([tenantId])
+  @@index([patientId])
+  @@index([doctorId])
+  @@index([status])
+  @@index([date])
+  @@index([prescriptionNo])
+  @@map("prescriptions")
+}
+
+model PrescriptionMedicine {
+  id                String          @id @default(cuid())
+  prescriptionId    String
+  medicineCatalogId String? // link to catalog if exists
+  medicineName      String
+  genericName       String?
+  potency           String? // 30C, 200C, 1M, Q etc (homeopathy)
+  form              String? // GLOBULES | LIQUID | TABLET | POWDER | CREAM
+  dose              String // "5 pills" | "10 drops" | "1 tablet"
+  frequency         DosageFrequency @default(TWICE_DAILY)
+  frequencyCustom   String? // for CUSTOM frequency
+  route             DosageRoute     @default(ORAL)
+  duration          Int // in days
+  quantity          Float? // total quantity to dispense
+  unit              String? // grams, ml, no.
+  instructions      String? // special instructions
+  isOptional        Boolean         @default(false)
+  sortOrder         Int             @default(0)
+  createdAt         DateTime        @default(now())
+
+  prescription    Prescription     @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  medicineCatalog MedicineCatalog? @relation(fields: [medicineCatalogId], references: [id])
+
+  @@index([prescriptionId])
+  @@map("prescription_medicines")
+}
+
+model PrescriptionTemplate {
+  id              String   @id @default(cuid())
+  tenantId        String
+  doctorId        String
+  name            String
+  description     String?
+  chiefComplaints String[] @default([])
+  diagnosis       String?
+  advice          String?
+  medicines       Json     @default("[]") // serialized medicine list
+  isGlobal        Boolean  @default(false) // shared across clinic
+  usageCount      Int      @default(0)
+  sourceId        String? // source prescription ID
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  sourcePrescription Prescription? @relation("TemplateSource", fields: [sourceId], references: [id])
+
+  @@index([tenantId, doctorId])
+  @@map("prescription_templates")
+}
+
+// ============================================================
+// HOMEOPATHIC MEDICINE CATALOG (GLOBAL — not tenant-specific)
+// ============================================================
+
+model MedicineCatalog {
+  id                 String           @id @default(cuid())
+  name               String
+  latinName          String?
+  commonName         String?
+  category           MedicineCategory
+  kingdom            String? // PLANT | ANIMAL | MINERAL
+  family             String?
+  abbreviation       String? // NUX-V, ARS, etc.
+  description        String?
+  keynotes           String[]         @default([])
+  characteristics    String?
+  mentals            String[]         @default([])
+  generals           String[]         @default([])
+  modalities         Json             @default("{}")
+  availablePotencies String[]         @default([])
+  manufacturers      String[]         @default([])
+  isActive           Boolean          @default(true)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  prescriptionMedicines PrescriptionMedicine[]
+  repertoryLinks        RepertoryRubricMedicine[]
+  inventoryItems        InventoryItem[]
+
+  @@index([name])
+  @@index([abbreviation])
+  @@index([category])
+  @@map("medicine_catalog")
+}
+
+// ============================================================
+// KENT'S REPERTORY (Digital)
+// ============================================================
+
+model RepertoryChapter {
+  id          String   @id @default(cuid())
+  name        String   @unique // MIND, HEAD, EYE, etc.
+  displayName String
+  sortOrder   Int      @default(0)
+  rubricCount Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  rubrics RepertoryRubric[]
+
+  @@map("repertory_chapters")
+}
+
+model RepertoryRubric {
+  id          String   @id @default(cuid())
+  chapterId   String
+  parentId    String?
+  rubric      String // full rubric text
+  shortRubric String // abbreviated form
+  path        String // chapter.section.subrubric (for hierarchy display)
+  level       Int      @default(1) // nesting level
+  remedyCount Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  chapter   RepertoryChapter          @relation(fields: [chapterId], references: [id])
+  parent    RepertoryRubric?          @relation("RubricHierarchy", fields: [parentId], references: [id])
+  children  RepertoryRubric[]         @relation("RubricHierarchy")
+  medicines RepertoryRubricMedicine[]
+
+  @@index([chapterId])
+  @@index([parentId])
+  @@index([path])
+  @@map("repertory_rubrics")
+}
+
+model RepertoryRubricMedicine {
+  id         String   @id @default(cuid())
+  rubricId   String
+  medicineId String
+  grade      Int      @default(1) // 1=plain, 2=italic, 3=bold in Kent's
+  createdAt  DateTime @default(now())
+
+  rubric   RepertoryRubric @relation(fields: [rubricId], references: [id], onDelete: Cascade)
+  medicine MedicineCatalog @relation(fields: [medicineId], references: [id])
+
+  @@unique([rubricId, medicineId])
+  @@index([rubricId])
+  @@index([medicineId])
+  @@index([grade])
+  @@map("repertory_rubric_medicines")
+}
+
+// ============================================================
+// INVENTORY & PHARMACY
+// ============================================================
+
+model Inventory {
+  id          String   @id @default(cuid())
+  tenantId    String
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id])
+  items  InventoryItem[]
+
+  @@index([tenantId])
+  @@map("inventories")
+}
+
+model InventoryItem {
+  id                String           @id @default(cuid())
+  tenantId          String
+  inventoryId       String
+  medicineCatalogId String?
+  name              String
+  genericName       String?
+  category          MedicineCategory
+  sku               String?
+  barcode           String?
+  manufacturer      String?
+  supplierId        String?
+  potency           String?
+  form              String?
+  unit              String           @default("unit")
+  quantity          Float            @default(0)
+  minStockLevel     Float            @default(10)
+  maxStockLevel     Float?
+  purchasePrice     Int? // in paise
+  sellingPrice      Int? // in paise
+  mrp               Int? // in paise
+  gstPercent        Float            @default(0)
+  location          String?
+  notes             String?
+  isActive          Boolean          @default(true)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  tenant          Tenant                 @relation(fields: [tenantId], references: [id])
+  inventory       Inventory              @relation(fields: [inventoryId], references: [id])
+  medicineCatalog MedicineCatalog?       @relation(fields: [medicineCatalogId], references: [id])
+  transactions    InventoryTransaction[]
+  supplier        Supplier?              @relation(fields: [supplierId], references: [id])
+
+  @@unique([tenantId, sku])
+  @@index([tenantId])
+  @@index([quantity])
+  @@map("inventory_items")
+}
+
+model InventoryTransaction {
+  id            String                   @id @default(cuid())
+  tenantId      String
+  itemId        String
+  type          InventoryTransactionType
+  quantity      Float
+  balanceBefore Float
+  balanceAfter  Float
+  unitPrice     Int?
+  totalAmount   Int?
+  batchNumber   String?
+  expiryDate    DateTime?
+  reference     String? // invoice no, prescription no etc.
+  notes         String?
+  performedById String
+  createdAt     DateTime                 @default(now())
+
+  item InventoryItem @relation(fields: [itemId], references: [id])
+
+  @@index([itemId])
+  @@index([tenantId])
+  @@index([type])
+  @@index([expiryDate])
+  @@map("inventory_transactions")
+}
+
+model Supplier {
+  id            String   @id @default(cuid())
+  tenantId      String
+  name          String
+  contactPerson String?
+  phone         String?
+  email         String?
+  address       String?
+  gstin         String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  items InventoryItem[]
+
+  @@index([tenantId])
+  @@map("suppliers")
+}
+
+// ============================================================
+// NOTIFICATIONS
+// ============================================================
+
+model Notification {
+  id          String              @id @default(cuid())
+  tenantId    String?
+  userId      String?
+  type        NotificationType
+  channel     NotificationChannel
+  status      NotificationStatus  @default(PENDING)
+  recipient   String // email or phone
+  subject     String?
+  body        String
+  metadata    Json                @default("{}")
+  scheduledAt DateTime?
+  sentAt      DateTime?
+  deliveredAt DateTime?
+  readAt      DateTime?
+  failReason  String?
+  retryCount  Int                 @default(0)
+  maxRetries  Int                 @default(3)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id])
+  user   User?   @relation(fields: [userId], references: [id])
+
+  @@index([tenantId])
+  @@index([userId])
+  @@index([status])
+  @@index([scheduledAt])
+  @@index([type])
+  @@map("notifications")
+}
+
+// ============================================================
+// ANALYTICS
+// ============================================================
+
+model AnalyticsSnapshot {
+  id                 String   @id @default(cuid())
+  tenantId           String
+  date               DateTime @db.Date
+  totalPatients      Int      @default(0)
+  newPatients        Int      @default(0)
+  totalAppointments  Int      @default(0)
+  completedAppts     Int      @default(0)
+  cancelledAppts     Int      @default(0)
+  noShowAppts        Int      @default(0)
+  totalPrescriptions Int      @default(0)
+  totalRevenue       Int      @default(0)
+  metadata           Json     @default("{}")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, date])
+  @@index([tenantId, date])
+  @@map("analytics_snapshots")
+}
+
+// ============================================================
+// AUDIT LOG
+// ============================================================
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  tenantId   String?
+  userId     String?
+  action     String // CREATE | UPDATE | DELETE | LOGIN | etc.
+  resource   String // Patient | Prescription | Appointment | etc.
+  resourceId String?
+  oldData    Json?
+  newData    Json?
+  ipAddress  String?
+  userAgent  String?
+  metadata   Json     @default("{}")
+  createdAt  DateTime @default(now())
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id])
+  user   User?   @relation(fields: [userId], references: [id])
+
+  @@index([tenantId])
+  @@index([userId])
+  @@index([resource])
+  @@index([resourceId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}

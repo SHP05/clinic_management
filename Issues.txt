@@ -1,0 +1,6 @@
+Auth - Session is not managed, after some time api will fail and need to login again.
+Add/ Edit patient form - Save button should not be disabled if any mandatory fields are missing.
+Keep only required things in patient form and prescriptions form, dont want to add too many things.
+Keep spacing and styling like show difference between sections.
+It's working to much slowly.
+Remove all redis and docker stuff from backend and Frontend.

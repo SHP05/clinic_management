@@ -1,0 +1,106 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+.pnpm-debug.log
+
+# Build outputs
+dist/
+.next/
+out/
+build/
+*.tsbuildinfo
+next-env.d.ts
+.contentlayer/
+
+# Environment
+.env
+.env.local
+.env.production
+.env.development
+.env.staging
+.env.*.local
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+prisma/migrations/dev/
+prisma/*.db-journal
+
+# Testing & Coverage
+coverage/
+.nyc_output/
+test-results/
+playwright-report/
+junit.xml
+*.lcov
+
+# Cache
+.turbo/
+.cache/
+.eslintcache
+.parcel-cache/
+.stylelintcache
+tsconfig.tsbuildinfo
+
+# OS
+.DS_Store
+.DS_Store?
+._*
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.swp
+*.swo
+*~
+
+# IDE
+.vscode/settings.json
+.vscode/launch.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.iml
+.project
+.classpath
+.settings/
+
+# Docker
+docker/nginx/ssl/
+
+# PWA
+public/sw.js
+public/workbox-*.js
+public/worker-*.js
+
+# Uploads (user-uploaded files at runtime)
+uploads/
+tmp/
+temp/
+
+# Debug
+*.pid
+*.seed
+*.pid.lock
+
+# Misc
+*.pem
+.vercel/
+.serverless/
+.netlify/
+.wrangler/
+
+# AI tools
+.gemini/
